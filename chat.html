@@ -89,12 +89,13 @@
   #status { color: var(--text-2); font-size: 13px; margin: 8px 0 0; min-height: 1.45em; }
 
   /* Timeline */
-  .scroller { overflow-x: auto; margin-top: 12px; padding: 2px 0 6px; }
+  /* The parts below change with every token, so each keeps a fixed size: nothing may move while a reply is written. */
+  .scroller { overflow-x: scroll; margin-top: 12px; padding: 2px 0 6px; }
   #strip { display: flex; align-items: flex-end; width: max-content; min-height: 96px; }
   .tick { flex: none; min-width: 16px; padding: 0 2px; cursor: pointer; text-align: center; font-size: 12px; border-radius: 4px; }
   .tick i { display: block; height: 60px; background: linear-gradient(var(--up), var(--up)) bottom / 100% calc(var(--p) * 100%) no-repeat, var(--wash); border-radius: 3px 3px 0 0; }
   .tick.other i { background: linear-gradient(var(--down), var(--down)) bottom / 100% calc(var(--p) * 100%) no-repeat, var(--wash); }
-  .tick b { display: block; font-weight: 400; white-space: pre; padding: 2px 3px; border-top: 2px solid var(--text); }
+  .tick b { display: block; height: 23px; overflow: hidden; font-weight: 400; white-space: pre; padding: 2px 3px; border-top: 2px solid var(--text); }
   .tick.think b { color: var(--text-2); border-top-color: var(--axis); }
   .tick:hover { background: var(--wash); }
   .tick.on { background: var(--mark); }
@@ -109,11 +110,16 @@
   .legend i.line.grey { background: var(--axis); }
 
   /* How one token was picked */
-  .how { display: grid; grid-template-columns: minmax(200px, 300px) minmax(0, 1fr); gap: 16px 28px; margin-top: 14px; }
-  .bars { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; gap: 4px 10px; align-items: center; font-size: 13px; }
+  .how { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 16px 28px; margin-top: 14px; }
+  .bars { display: grid; grid-template-columns: 96px minmax(0, 1fr) 46px; grid-auto-rows: 19px; gap: 4px 10px; align-items: center; font-size: 13px; }
   .bars > .bar { height: 12px; min-width: 2px; width: calc(var(--p) * 100%); background: var(--idle); border-radius: 0 4px 4px 0; }
   .bars > .bar.on { background: var(--up); }
+  .bars > .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .bars > .name.on { font-weight: 600; }
+  .bars > .num { text-align: right; }
+  .how .sub { min-height: 4.35em; }
+  .how .tk { display: inline-block; max-width: 96px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+  .where { min-width: 12ch; text-align: right; }
   .num { font-variant-numeric: tabular-nums; }
   .tk { background: var(--wash); border-radius: 3px; padding: 0 4px; white-space: pre; }
   .rungs { display: flex; gap: 2px; align-items: flex-start; overflow-x: auto; padding-bottom: 4px; }
@@ -121,7 +127,7 @@
   .rung i { display: block; height: 44px; background: linear-gradient(var(--idle), var(--idle)) bottom / 100% calc(var(--p) * 100%) no-repeat, var(--wash); border-radius: 2px; }
   .rung.on i { background: linear-gradient(var(--up), var(--up)) bottom / 100% calc(var(--p) * 100%) no-repeat, var(--wash); }
   .rung span { display: block; height: 16px; white-space: nowrap; }
-  .rung b { display: block; font-weight: 400; writing-mode: vertical-rl; line-height: 13px; margin: 2px auto 0; max-height: 72px; overflow: hidden; white-space: pre; color: var(--text); }
+  .rung b { display: block; font-weight: 400; writing-mode: vertical-rl; line-height: 13px; margin: 2px auto 0; height: 72px; overflow: hidden; white-space: pre; color: var(--text); }
 
   /* Neurons */
   .space { display: grid; --tall: clamp(560px, 100vh - 380px, 900px); grid-template-columns: minmax(0, 1fr) 280px; gap: 16px 20px; align-items: start; margin-top: 10px; }
