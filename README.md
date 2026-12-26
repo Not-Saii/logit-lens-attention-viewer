@@ -1,5 +1,7 @@
 # Logit lens, attention and attribution graphs
 
+> **Created with AI.** The code, tests and documentation were written by Claude, directed by the repository owner. [More below](#ai-disclosure).
+
 A small local web app for looking inside a language model. Type a prompt and it shows:
 
 - **Next token**: the ten most likely continuations. Selecting one adds it to the prompt, so you can step through generation a token at a time.
@@ -21,9 +23,11 @@ A [second page](#chat-with-qwen3) does something similar for the replies of Qwen
 
 ## Setup
 
-Tested with Python 3.13 on Windows. Needs [uv](https://docs.astral.sh/uv/), or use `pip` in a virtual environment instead.
+Tested with Python 3.13 on Windows. macOS and Linux have not been tried. Needs [uv](https://docs.astral.sh/uv/), or use `pip` in a virtual environment instead.
 
 ```
+git clone https://github.com/Not-Saii/logit-lens-attention-viewer
+cd logit-lens-attention-viewer
 uv venv
 uv pip install torch==2.16.0 --index-url https://download.pytorch.org/whl/cpu
 uv pip install -r requirements.txt
@@ -55,7 +59,7 @@ A second page, with a server of its own, for watching a newer model that reasons
 .venv\Scripts\python.exe chat.py
 ```
 
-Then open <http://127.0.0.1:8766>. The first start downloads [Qwen3-4B](https://huggingface.co/Qwen/Qwen3-4B) (about 8 GB). It was built for a GPU with 24 GB of memory; close the other viewer first, because the two may not fit together.
+Then open <http://127.0.0.1:8766>. The first start downloads [Qwen3-4B](https://huggingface.co/Qwen/Qwen3-4B) (about 8 GB). It is meant for an NVIDIA GPU, with the GPU build of PyTorch (see [Setup](#setup)). It has only been run on an RTX 4090 with 24 GB: the model alone takes about 8 GB, and tracing the longest replies takes about 19 GB. Cards with less memory are untested. If memory runs short, close the other viewer.
 
 - **Chat**: Markdown and LaTeX in replies are drawn. HTML stays text and images become links, so a reply cannot run or load anything. A formula with a command `markdown.js` does not know stays as source.
 - **Timeline**: every token of the reply, thinking included, with what else the model could have said and the layer where the choice formed. Play it back, or step through it. The selected token is marked in the chat; inside a formula, the whole formula is.
@@ -148,7 +152,7 @@ How far to trust it, measured by removing single features from the real GPT-2 on
 node tests\check_markdown.js
 ```
 
-The first checks the arithmetic against PyTorch's autograd, the second makes the measurements above. The third does both for the Qwen3 page; without `real` it only checks the arithmetic, in seconds and without a download. The last one checks how replies are drawn and needs Node.js. `tests/compare_circuit_tracer.py` compares whole graphs with the [circuit-tracer](https://github.com/decoderesearch/circuit-tracer) package and needs its own environment, described at the top of the file.
+The first checks the arithmetic against PyTorch's autograd, the second makes the measurements above. The third does both for the Qwen3 page; without `real` it only checks the arithmetic, in seconds and without a download. The last one checks how replies are drawn and needs Node.js. `tests/compare_circuit_tracer.py` compares whole graphs with the [circuit-tracer](https://github.com/decoderesearch/circuit-tracer) package and needs its own environment, described at the top of the file. It has not been run on the current version.
 
 ## Files
 
@@ -160,3 +164,13 @@ The first checks the arithmetic against PyTorch's autograd, the second makes the
 - `prepare_chat.py`: finds what triggers each Qwen3 neuron.
 - `docs/`: the screenshots in this file.
 - `tests/`: the checks described above.
+
+## AI disclosure
+
+This project was built with [Claude Code](https://claude.com/claude-code), using Anthropic's Claude models. Claude wrote the code, the tests and this README, and ran the measurements quoted here. The repository owner decided what to build and gave feedback along the way.
+
+The measurements can be repeated with the scripts in `tests/`. Even so, treat this as an experimental tool, not as reviewed research software, and check anything you want to rely on.
+
+## License
+
+[MIT](LICENSE). It covers the code in this repository. The models, transcoders, feature descriptions and texts are downloaded from their own sources and keep their own licenses.
