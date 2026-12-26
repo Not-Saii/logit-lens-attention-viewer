@@ -57,9 +57,10 @@ def without(model, ids, layers, positions, vectors, together=False):
 
 def main():
     tok = AutoTokenizer.from_pretrained(NAME, local_files_only=True)
-    model = AutoModelForCausalLM.from_pretrained(NAME, local_files_only=True).eval()
+    model = AutoModelForCausalLM.from_pretrained(NAME, local_files_only=True).to(attribution.DEVICE).eval()
+    torch.set_default_device(attribution.DEVICE)     # only now: transformers will not load a model with this set
     tracer = attribution.Tracer(model)
-    generator = torch.Generator().manual_seed(0)
+    generator = torch.Generator("cpu").manual_seed(0)
     rows = []
     for prompt in PROMPTS:
         ids = torch.tensor([tok.bos_token_id] + tok(prompt)["input_ids"])
@@ -68,7 +69,7 @@ def main():
         influence = attribution.prune(trace, focus=0)[2][:n]
         direct = trace.adjacency[len(trace.adjacency) - trace.n_logits, :n]
         order = influence.argsort(descending=True)
-        others = order[TOP:][torch.randperm(n - TOP, generator=generator)[:RANDOM]]
+        others = order[TOP:][torch.randperm(n - TOP, generator=generator, device="cpu")[:RANDOM]]
         pick = torch.cat([order[:TOP], others])
         layers, positions, act = trace.feat_layer[pick], trace.feat_pos[pick], trace.feat_act[pick]
         vectors = torch.stack([tracer.transcoders[l].W_dec[f] * a for l, f, a in

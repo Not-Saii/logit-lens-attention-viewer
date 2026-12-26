@@ -6,6 +6,7 @@ Open:  http://127.0.0.1:8765
 Environment variables:
   LENS_MODEL  Hugging Face model id (default: openai-community/gpt2)
   LENS_PORT   port to listen on (default: 8765)
+  LENS_DEVICE cuda or cpu (default: cuda if PyTorch can use it)
 """
 
 import base64
@@ -48,7 +49,7 @@ try:
     model = load(AutoModelForCausalLM, attn_implementation="eager")
 except (TypeError, ValueError):
     model = load(AutoModelForCausalLM)
-model.eval()
+model.to(attribution.DEVICE).eval()
 
 
 def find_final_norm(m):
@@ -112,8 +113,8 @@ def analyze(prompt, top_k=5):
             probs = final_probs
         else:
             probs = unembed(final_norm(hidden[0])).float().softmax(-1)
-        top_p, top_i = probs.topk(top_k, dim=-1)
-        p_final = probs.gather(-1, final_choice[:, None])[:, 0]
+        top_p, top_i = (x.cpu() for x in probs.topk(top_k, dim=-1))  # read one by one below, slow on a GPU
+        p_final = probs.gather(-1, final_choice[:, None])[:, 0].cpu()
         row = []
         for t in range(n_tokens):
             row.append({
@@ -125,7 +126,7 @@ def analyze(prompt, top_k=5):
 
     # attentions: one [1, heads, T, T] tensor per layer -> [layers, heads, T, T]
     attn = torch.stack([a[0] for a in out.attentions]).float()
-    attn_bytes = (attn * 255).round().clamp(0, 255).to(torch.uint8).numpy().tobytes()
+    attn_bytes = (attn * 255).round().clamp(0, 255).to(torch.uint8).cpu().numpy().tobytes()
 
     next_p, next_i = final_probs[-1].topk(10)
     return {
@@ -144,7 +145,7 @@ def analyze(prompt, top_k=5):
 
 # ---- Attribution graphs ----------------------------------------------------------------
 
-graph_lock = threading.Lock()  # one trace at a time: each one uses every core
+graph_lock = threading.Lock()  # one trace at a time: each one uses every core, or the whole GPU
 _tracer = _labels = _fires_on = None
 _traces = {}  # token ids -> attribution.Trace, least recently used first
 
@@ -282,7 +283,7 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(req, dict):
                 raise ValueError("Expected a JSON object.")
             if self.path == "/api/run":
-                with lock:
+                with lock, torch.device(attribution.DEVICE):
                     result = analyze(str(req.get("prompt", "")))
                 self._json(200, result)
             elif self.path == "/api/graph":
@@ -312,7 +313,8 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(json.dumps(event).encode("utf-8") + b"\n")
 
         try:
-            send({"graph": graph(prompt, detail, focus, lambda done, total: send({"progress": [done, total]}))})
+            with torch.device(attribution.DEVICE):
+                send({"graph": graph(prompt, detail, focus, lambda done, total: send({"progress": [done, total]}))})
         except ConnectionError:
             raise
         except ValueError as exc:
@@ -326,5 +328,5 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
-    print(f"Ready: http://127.0.0.1:{PORT}  (model: {MODEL_ID})", flush=True)
+    print(f"Ready: http://127.0.0.1:{PORT}  (model: {MODEL_ID}, on {attribution.DEVICE})", flush=True)
     server.serve_forever()

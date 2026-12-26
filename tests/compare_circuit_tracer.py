@@ -26,6 +26,7 @@ from circuit_tracer.graph import compute_graph_scores, prune_graph  # noqa: E402
 from circuit_tracer.transcoder.single_layer_transcoder import SingleLayerTranscoder, TranscoderSet  # noqa: E402
 from transformers import AutoModelForCausalLM, AutoTokenizer  # noqa: E402
 
+attribution.DEVICE = "cpu"     # both implementations run on the CPU here
 MODEL = "openai-community/gpt2"
 PROMPTS = [
     "Michael Jordan plays the sport of",

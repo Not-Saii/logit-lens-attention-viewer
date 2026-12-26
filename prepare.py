@@ -98,7 +98,8 @@ def fires_on(k=5, batch=512):
     from safetensors.torch import save_file
     from transformers import AutoModelForCausalLM
 
-    model = AutoModelForCausalLM.from_pretrained("openai-community/gpt2")
+    model = AutoModelForCausalLM.from_pretrained("openai-community/gpt2").to(attribution.DEVICE)
+    torch.set_default_device(attribution.DEVICE)     # only now: transformers will not load a model with this set
     reason = attribution.unsupported_reason(model)
     if reason:
         raise ValueError(reason)

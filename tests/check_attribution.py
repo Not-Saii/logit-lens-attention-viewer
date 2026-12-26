@@ -27,8 +27,10 @@ PROMPTS = [
     "When Mary and John went to the store, John gave a drink to",
 ]
 
+print("Running on", attribution.DEVICE)
 tok = AutoTokenizer.from_pretrained(MODEL, local_files_only=True)
-model = AutoModelForCausalLM.from_pretrained(MODEL, local_files_only=True).eval()
+model = AutoModelForCausalLM.from_pretrained(MODEL, local_files_only=True).to(attribution.DEVICE).eval()
+torch.set_default_device(attribution.DEVICE)     # only now: transformers will not load a model with this set
 tracer = attribution.Tracer(model)
 tracer.load()
 failures = []
@@ -73,8 +75,8 @@ for prompt in PROMPTS:
 
     src = tracer.sources(run, ids)
     n = len(src.idx)
-    gen = torch.Generator().manual_seed(0)
-    pick = torch.randperm(n, generator=gen)[:48].sort().values
+    gen = torch.Generator("cpu").manual_seed(0)      # the same features on every device
+    pick = torch.randperm(n, generator=gen, device="cpu")[:48].sort().values
     layers, positions = src.layer[pick], src.pos[pick]
     enc = torch.stack([tracer.transcoders[l].W_enc[:, f] for l, f in zip(layers.tolist(), src.idx[pick].tolist())])
     logit_ids = run.logits.topk(3).indices

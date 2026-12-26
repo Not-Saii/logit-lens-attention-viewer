@@ -1,4 +1,4 @@
-"""Attribution graphs for GPT-2 small, computed locally on the CPU.
+"""Attribution graphs for GPT-2 small, computed locally on the GPU or CPU.
 
 An attribution graph explains a single forward pass. Each MLP layer is swapped
 for a *transcoder*: a wide, sparse layer trained to imitate that MLP, whose
@@ -24,6 +24,7 @@ it by tests/compare_circuit_tracer.py.
 import gzip
 import json
 import math
+import os
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -35,6 +36,9 @@ REVISION = "8f254a3a8cda641cb078137415b6b9503e10fc6b"
 LAYER_FILE = "gpt2-small-dun-chl-mlp-tc{layer}/sae.safetensors"
 LABELS = Path(__file__).parent / "data" / "labels.json.gz"
 FIRES_ON = Path(__file__).parent / "data" / "fires_on.safetensors"
+# Weights are loaded here. New tensors follow PyTorch's default device, which callers
+# must set to the same one; it is per thread, so the server does so for every request.
+DEVICE = os.environ.get("LENS_DEVICE") or ("cuda" if torch.cuda.is_available() else "cpu")
 N_LAYERS = 12
 N_FEATURES = 24576
 
@@ -78,7 +82,7 @@ def load_transcoders():
         raise FileNotFoundError("The transcoders have not been downloaded. Run prepare.py first.")
     out = []
     for path in paths:
-        t = load_file(path)
+        t = load_file(path, device=DEVICE)
         tc = Transcoder(t["W_enc"].float(), t["b_enc"].float(), t["W_dec"].float(), t["b_dec"].float())
         if tc.W_enc.shape != (768, N_FEATURES) or tc.W_dec.shape != (N_FEATURES, 768):
             raise ValueError(f"Unexpected transcoder shapes in {path}")
