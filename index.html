@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Logit lens and attention viewer</title>
+<title>Logit lens, attention and attribution graphs</title>
 <link rel="icon" href="data:,">
 <style>
   :root {
@@ -16,6 +16,9 @@
     --border: rgba(11, 11, 11, 0.10);
     --wash: rgba(11, 11, 11, 0.06);
     --series-1: #257de0;
+    --down: #ec4647;
+    --idle: #8f8f8f;
+    --grid: #e7e7e7;
     --shadow: 0 6px 20px rgba(0, 0, 0, 0.14);
   }
   @media (prefers-color-scheme: dark) {
@@ -29,11 +32,15 @@
       --border: rgba(255, 255, 255, 0.10);
       --wash: rgba(255, 255, 255, 0.08);
       --series-1: #338ced;
+      --down: #eb6263;
+      --idle: #757575;
+      --grid: #303030;
       --shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
     }
   }
 
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   body {
     margin: 0;
     background: var(--page);
@@ -173,6 +180,7 @@
   #attn tbody th { font-size: var(--head-font); padding: 0 6px; line-height: 1; }
 
   .ws { opacity: 0.45; }
+  .start { font-style: italic; }
 
   /* Attention layout */
   .attn-layout { display: flex; flex-wrap: wrap; gap: 20px 32px; align-items: flex-start; }
@@ -211,6 +219,132 @@
   .thumb[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--text); }
   .thumb:focus-visible { outline: 2px solid var(--series-1); outline-offset: 2px; }
 
+  /* Attribution graph */
+  .graph-state { font-size: 13px; }
+  .graph-state progress { display: block; width: min(420px, 100%); height: 6px; margin-top: 8px; accent-color: var(--series-1); }
+  .graph-state code { display: block; width: fit-content; max-width: 100%; overflow-x: auto; margin-top: 8px; padding: 6px 10px; border-radius: 6px; background: var(--wash); font-size: 12.5px; }
+  .graph-state + #graphBody { margin-top: 14px; }
+  #graphCard { min-height: 240px; }
+  #graphBody.stale .graph-layout, #graphBody.stale .foot { opacity: 0.45; }
+  .controls select {
+    font: inherit;
+    color: var(--text);
+    background: var(--surface);
+    border: 1px solid var(--axis);
+    border-radius: 6px;
+    padding: 3px 6px;
+    max-width: 100%;
+  }
+  input[type="range"] { accent-color: var(--series-1); width: 130px; margin: 0; }
+  .controls select:focus-visible, input[type="range"]:focus-visible { outline: 2px solid var(--series-1); outline-offset: 2px; }
+  output { font-variant-numeric: tabular-nums; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-left: auto; color: var(--text-2); font-size: 12px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .legend i { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--idle); }
+  .legend i.diamond { width: 8px; height: 8px; border-radius: 1px; background: none; border: 1.5px solid var(--idle); transform: rotate(45deg); }
+  .legend i.line { width: 16px; height: 3px; border-radius: 2px; background: var(--series-1); }
+  .legend i.line.down { background: var(--down); }
+
+  .graph-layout { display: grid; grid-template-columns: minmax(0, 1fr) 350px; gap: 16px 28px; align-items: start; }
+  @media (max-width: 1000px) { .graph-layout { grid-template-columns: minmax(0, 1fr); } }
+  .plot-scroll { overflow-x: auto; padding: 4px 0 8px; }
+  .plot-row { display: flex; width: max-content; }
+  /* Layer names stay put while a wide graph scrolls sideways. */
+  .plot-layers { position: sticky; left: 0; z-index: 2; flex: none; width: 54px; background: var(--surface); box-shadow: -2px 0 var(--surface); color: var(--text-2); font-size: 12px; }
+  .plot-layers span { position: absolute; right: 10px; transform: translateY(-50%); font-variant-numeric: tabular-nums; }
+  .plot { position: relative; flex: none; }
+  .plot svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .plot path { fill: none; }
+  .plot .rules { stroke: var(--grid); }
+  .plot .faint { stroke: var(--idle); stroke-opacity: 0.28; }
+  .plot .up { stroke: var(--series-1); }
+  .plot .down { stroke: var(--down); }
+
+  .mark { position: absolute; width: 24px; height: 24px; margin: -12px 0 0 -12px; padding: 0; border: 0; background: none; cursor: pointer; --ink: var(--idle); }
+  .mark::before {
+    content: "";
+    position: absolute;
+    inset: calc(50% - var(--r));
+    border-radius: 50%;
+    background: var(--ink);
+    box-shadow: 0 0 0 2px var(--surface);
+  }
+  .mark.error::before { border-radius: 2px; background: var(--surface); border: 2px solid var(--ink); transform: rotate(45deg) scale(0.85); }
+  .mark.is-up, .chip.is-up { --ink: var(--series-1); }
+  .mark.is-down, .chip.is-down { --ink: var(--down); }
+  .mark:hover::before, .mark.peek::before { box-shadow: 0 0 0 2px var(--surface), 0 0 0 3.5px var(--text-2); }
+  .mark[aria-pressed="true"] { --ink: var(--text); z-index: 1; }
+  .mark[aria-pressed="true"]::before { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--text); }
+  .chip {
+    --ink: var(--axis);
+    position: absolute;
+    transform: translateX(-50%);
+    font: inherit;
+    font-size: 13px;
+    line-height: 1.25;
+    color: var(--text);
+    white-space: nowrap;
+    background: var(--surface);
+    border: 0;
+    border-radius: 6px;
+    box-shadow: inset 0 0 0 1px var(--ink);
+    padding: 4px 9px;
+    cursor: pointer;
+  }
+  .chip small { display: block; color: var(--text-2); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .chip.is-up, .chip.is-down { box-shadow: inset 0 0 0 2px var(--ink); }
+  .chip:hover, .chip.peek { background: linear-gradient(var(--wash), var(--wash)), var(--surface); }
+  .chip[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--text); }
+  .mark:focus-visible, .chip:focus-visible { outline: 2px solid var(--series-1); outline-offset: 2px; border-radius: 6px; }
+
+  .panel { min-width: 0; font-size: 13px; }
+  .panel h3 { font-size: 15px; line-height: 1.35; overflow-wrap: anywhere; }
+  .panel h4 { font-size: 13px; font-weight: 600; margin: 16px 0 2px; }
+  .panel h4 small { margin-left: 8px; font-size: 12px; font-weight: 400; color: var(--text-2); }
+  .panel p { margin: 4px 0 0; color: var(--text-2); }
+  .panel dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 5px 12px; margin: 10px 0 0; }
+  .panel dt { color: var(--text-2); }
+  .panel dd { margin: 0; overflow-wrap: anywhere; }
+  .tk { background: var(--wash); border-radius: 3px; padding: 0 4px; white-space: nowrap; }
+  .link { font: inherit; color: inherit; background: none; border: 0; padding: 0; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+  .link:focus-visible { outline: 2px solid var(--series-1); outline-offset: 2px; border-radius: 2px; }
+  .panel .back { margin-bottom: 6px; color: var(--text-2); }
+  .flow { display: grid; grid-template-columns: 72px max-content minmax(0, 1fr); column-gap: 8px; margin: 4px -6px 0; }
+  .flow-row {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: subgrid;
+    align-items: baseline;
+    font: inherit;
+    color: inherit;
+    text-align: left;
+    background: none;
+    border: 0;
+    border-radius: 4px;
+    padding: 4px 6px;
+    cursor: pointer;
+  }
+  .flow-row:hover { background: var(--wash); }
+  .flow-row:focus-visible { outline: 2px solid var(--series-1); outline-offset: -2px; }
+  .flow-row .amount { text-align: right; font-variant-numeric: tabular-nums; }
+  .flow-row .what { overflow-wrap: anywhere; }
+  .flow-row .where { color: var(--text-2); }
+  /* A signed bar: right of the centre line pushes up, left of it pushes down. */
+  .signed { position: relative; height: 10px; align-self: start; margin-top: 4px; background: linear-gradient(var(--axis), var(--axis)) center / 1px 100% no-repeat; }
+  .signed i { position: absolute; top: 0; bottom: 0; width: calc(var(--f) * 50%); min-width: 1.5px; left: 50%; background: var(--series-1); border-radius: 0 3px 3px 0; }
+  .signed i.down { left: auto; right: 50%; background: var(--down); border-radius: 3px 0 0 3px; }
+
+  .node-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .node-table th { text-align: left; font-weight: 400; color: var(--text-2); white-space: nowrap; }
+  .node-table th, .node-table td { padding: 5px 12px 5px 0; border-bottom: 1px solid var(--grid); vertical-align: baseline; }
+  .node-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+  .node-table tbody tr { cursor: pointer; }
+  .node-table tbody tr:hover td { background: var(--wash); }
+  .node-table .link { text-align: left; text-decoration: none; }
+  .node-table tr[aria-selected="true"] td { background: var(--wash); }
+  .foot { color: var(--text-2); font-size: 13px; margin: 16px 0 0; max-width: 100ch; }
+  .foot p { margin: 6px 0 0; }
+
   /* Tooltip */
   #tip {
     position: fixed;
@@ -235,23 +369,23 @@
   .tip-big { font-size: 16px; font-weight: 600; }
 
   @media (forced-colors: active) {
-    table.heat td, .bar, .scale .ramp, .thumb canvas { forced-color-adjust: none; }
+    table.heat td, .bar, .scale .ramp, .thumb canvas, .plot svg, .mark, .signed, .legend i { forced-color-adjust: none; }
   }
 </style>
 </head>
 <body>
 <main id="main">
   <header>
-    <h1>Logit lens and attention viewer</h1>
+    <h1>Logit lens, attention and attribution graphs</h1>
     <p class="sub" id="model">Loading model details…</p>
   </header>
 
   <div class="top">
     <section class="card prompt-card">
       <h2>Prompt</h2>
-      <p class="sub">The model reads the prompt and predicts the token that comes next. Press Enter to run. Only the first <span id="maxTokens">64</span> tokens are used.</p>
+      <p class="sub">The model reads the prompt and predicts the token that comes next. Press Enter to run. Only the first <span id="maxTokens">64</span> tokens are used.<span id="startNote" hidden> The views below begin with <span class="start">start</span>, a marker the model expects before any text.</span></p>
       <form id="form">
-        <textarea id="prompt" rows="3" spellcheck="false" aria-label="Prompt">The Eiffel Tower is located in the city of</textarea>
+        <textarea id="prompt" rows="3" spellcheck="false" aria-label="Prompt">Michael Jordan plays the sport of</textarea>
         <div class="row">
           <button class="run" id="run" type="submit">Run</button>
           <span id="status" role="status"></span>
@@ -301,6 +435,40 @@
       </div>
     </div>
   </section>
+
+  <section class="card result" id="graphCard">
+    <h2>Attribution graph</h2>
+    <p class="sub">Why the model gave this answer. Each dot is a feature: a pattern the model picked up at that token and layer. Bigger dots carry more of the influence on the answer. Select the answer or any dot to see what directly pushed it up or down, then follow the strongest inputs back up to the prompt.</p>
+    <div class="graph-state" id="graphState">
+      <span id="graphMessage" role="status"></span>
+      <code id="graphCommand" hidden></code>
+      <progress id="graphProgress" aria-label="Tracing progress" hidden></progress>
+    </div>
+    <div id="graphBody" hidden>
+      <div class="controls">
+        <label class="opt"><span class="group-label">Explain the answer</span> <select id="graphFocus"></select></label>
+        <label class="opt" title="Higher shows more of the weaker nodes"><span class="group-label">Detail</span> <input type="range" id="graphDetail" min="40" max="80" step="5" value="60"> <output id="graphDetailOut" for="graphDetail">60%</output></label>
+        <label class="opt"><input type="checkbox" id="graphAsTable"> Show as table</label>
+        <div class="legend">
+          <span><i></i>feature</span>
+          <span><i class="diamond"></i>unexplained part</span>
+          <span><i class="line"></i>pushes up</span>
+          <span><i class="line down"></i>pushes down</span>
+        </div>
+      </div>
+      <div class="graph-layout">
+        <div>
+          <div class="plot-scroll" id="graphScroll"><div class="plot-row">
+            <div class="plot-layers" id="graphLayers" aria-hidden="true"></div>
+            <div class="plot" id="graphPlot" role="group" aria-label="Attribution graph. Arrow keys move between nodes, Enter selects one."></div>
+          </div></div>
+          <div class="scroll" id="graphTable" hidden></div>
+        </div>
+        <div class="panel" id="graphPanel" role="region" aria-label="Selected node"></div>
+      </div>
+      <div class="foot" id="graphFoot"></div>
+    </div>
+  </section>
 </main>
 <div id="tip" role="tooltip"></div>
 
@@ -334,6 +502,12 @@ function tokenNode(s) {
   }
   return frag;
 }
+
+// The token at a position. Position 0 holds the marker the model expects before
+// any text (GPT-2 calls it <|endoftext|>), which reads better as "start".
+const isStart = (p, data) => p === 0 && data.start;
+const posNode = (p, data) => (isStart(p, data) ? el('span', 'start', 'start') : tokenNode(data.tokens[p]));
+const posText = (p, data) => (isStart(p, data) ? 'the start marker' : quote(data.tokens[p]));
 
 const quote = s => JSON.stringify(s);
 const pct = p => (p < 0.0005 ? '<0.1%' : (p * 100).toFixed(1) + '%');
@@ -383,7 +557,7 @@ const shade = v => LUT[Math.round(Math.min(1, Math.max(0, v)) * 255)];
 
 // ---- State -----------------------------------------------------------------
 
-const S = { data: null, attn: null, layer: 0, head: 0, lensMode: 'top', lensNums: false, attnNums: false };
+const S = { data: null, attn: null, layer: 0, head: 0, lensMode: 'top', lensNums: false, attnNums: false, runs: 0, graphProblem: null };
 
 const layerName = r => (r === 0 ? 'Embedding' : 'Layer ' + (r - 1));
 
@@ -412,17 +586,17 @@ function renderNext() {
 // ---- Logit lens ------------------------------------------------------------
 
 function renderLens() {
-  const { tokens, lens } = S.data;
+  const { lens, tokens } = S.data;
   const table = $('lens');
   table.classList.toggle('nums', S.lensNums);
   const head = el('tr');
   head.append(el('th', 'corner'));
-  for (const tk of tokens) {
+  tokens.forEach((_, p) => {
     const th = el('th');
     th.scope = 'col';
-    th.append(tokenNode(tk));
+    th.append(posNode(p, S.data));
     head.append(th);
-  }
+  });
   const thead = el('thead');
   thead.append(head);
 
@@ -443,8 +617,8 @@ function renderLens() {
       td.style.background = colour.css;
       td.style.color = colour.ink;
       td.setAttribute('aria-label',
-        `${layerName(r)}, after ${quote(tokens[c])}: top guess ${quote(guess)}, ${pct(p)}`);
-      const text = el('span', 'tk');
+        `${layerName(r)}, after ${posText(c, S.data)}: top guess ${quote(guess)}, ${pct(p)}`);
+      const text = el('span');
       text.append(tokenNode(guess));
       td.append(text, el('span', 'pct', pctRound(value)));
       tr.append(td);
@@ -455,10 +629,10 @@ function renderLens() {
 }
 
 function describeLens(r, c) {
-  const { tokens, lens } = S.data;
+  const { lens } = S.data;
   const cell = lens[r][c];
   const head = el('div', 'tip-head');
-  head.append(layerName(r) + ' · token after ', tokenNode(tokens[c]));
+  head.append(layerName(r) + ' · token after ', posNode(c, S.data));
   const nodes = [head];
   for (const [tk, p] of cell.top) {
     const row = el('div', 'tip-row');
@@ -543,11 +717,11 @@ function renderAttn() {
   const corner = el('th', 'corner');
   corner.append('looks at →', el('br'), 'token ↓');
   head.append(corner);
-  for (const tk of tokens) {
+  for (let p = 0; p < n; p++) {
     const th = el('th');
     th.scope = 'col';
     const span = el('span', 'vert');
-    span.append(tokenNode(tk));
+    span.append(posNode(p, S.data));
     th.append(span);
     head.append(th);
   }
@@ -559,7 +733,7 @@ function renderAttn() {
     const tr = el('tr');
     const th = el('th');
     th.scope = 'row';
-    th.append(tokenNode(tokens[i]));
+    th.append(posNode(i, S.data));
     tr.append(th);
     for (let j = 0; j < n; j++) {
       const td = el('td');
@@ -571,7 +745,7 @@ function renderAttn() {
         td.tabIndex = i === 0 && j === 0 ? 0 : -1;
         td.style.background = colour.css;
         td.style.color = colour.ink;
-        td.setAttribute('aria-label', `${quote(tokens[i])} looks at ${quote(tokens[j])}: ${pctRound(raw / 255)}`);
+        td.setAttribute('aria-label', `${posText(i, S.data)} looks at ${posText(j, S.data)}: ${pctRound(raw / 255)}`);
         if (S.attnNums) td.textContent = Math.round(raw / 2.55);
       }
       tr.append(td);
@@ -582,11 +756,10 @@ function renderAttn() {
 }
 
 function describeAttn(i, j) {
-  const { tokens } = S.data;
-  const n = tokens.length;
+  const n = S.data.tokens.length;
   const v = S.attn[headBase(S.layer, S.head) + i * n + j] / 255;
   const line = el('div', 'tip-head');
-  line.append(tokenNode(tokens[i]), ' looks at ', tokenNode(tokens[j]));
+  line.append(posNode(i, S.data), ' looks at ', posNode(j, S.data));
   return [el('div', 'tip-big', pctRound(v)), line, el('div', 'tip-head', `Layer ${S.layer}, head ${S.head}`)];
 }
 
@@ -681,6 +854,8 @@ function renderAll() {
 }
 
 async function run() {
+  const id = ++S.runs;  // if another run starts before this one is back, this one is dropped
+  const prompt = $('prompt').value;
   setStatus('Running…');
   $('run').disabled = true;
   $('main').classList.add('busy');
@@ -689,21 +864,26 @@ async function run() {
     const res = await fetch('/api/run', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ prompt: $('prompt').value }),
+      body: JSON.stringify({ prompt }),
     });
     const data = await res.json();
+    if (id !== S.runs) return;
     if (!res.ok) throw new Error(data.error || res.statusText);
     S.data = data;
     S.attn = Uint8Array.from(atob(data.attn), ch => ch.charCodeAt(0));
     S.layer = Math.min(S.layer, data.layers - 1);
     S.head = Math.min(S.head, data.heads - 1);
     $('model').textContent = `${data.model} · ${data.layers} layers × ${data.heads} heads · running on this computer`;
+    $('startNote').hidden = !data.start;
     renderAll();
-    const count = data.tokens.length;
+    const count = data.tokens.length - (data.start ? 1 : 0);
     setStatus(`${count} token${count === 1 ? '' : 's'}` + (data.truncated ? ' (the prompt was cut to fit)' : ''));
+    if (S.graphProblem) showGraphProblem(S.graphProblem);
+    else loadGraph(prompt, true);
   } catch (err) {
-    setStatus('Error: ' + err.message, true);
+    if (id === S.runs) setStatus('Error: ' + err.message, true);
   } finally {
+    if (id !== S.runs) return;
     $('run').disabled = false;
     $('main').classList.remove('busy');
   }
@@ -737,12 +917,16 @@ bindGridKeys($('heads'));
 addEventListener('scroll', hideTip, true);
 darkQuery.addEventListener('change', () => { buildColours(); renderAll(); });
 
+</script>
+<script src="/graph.js"></script>
+<script>
+'use strict';
 buildColours();
 fetch('/api/info').then(r => r.json()).then(info => {
   $('maxTokens').textContent = info.max_tokens;
-  if (!S.data) $('model').textContent = info.model;
-}).catch(() => {});
-run();
+  $('model').textContent = info.model;
+  S.graphProblem = info.graph_problem;
+}).catch(() => {}).finally(run);
 </script>
 </body>
 </html>
