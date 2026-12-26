@@ -9,6 +9,16 @@ A small local web app for looking inside a language model. Type a prompt and it 
 
 It runs GPT-2 small (`openai-community/gpt2`) on an NVIDIA GPU or the CPU through Hugging Face `transformers`. Your prompts never leave your machine. The page only links out to Neuronpedia, and only if you click.
 
+![The prompt "Michael Jordan plays the sport of" with GPT-2's ten most likely next tokens, "basketball" first at 50%, and below it the logit lens: every layer's best guess at every position, where "basketball" appears from layer 8 on.](docs/gpt2-lens.png)
+
+*The next token and the logit lens. "basketball" takes over in the last column at layer 8.*
+
+![The attribution graph for the same prompt: features by token and layer, with lines leading down to the answer "basketball", and a list of what feeds it, "Jordan" and "sport" first.](docs/gpt2-graph.png)
+
+*The attribution graph for the same answer.*
+
+A [second page](#chat-with-qwen3) does something similar for the replies of Qwen3-4B, a newer chat model.
+
 ## Setup
 
 Tested with Python 3.13 on Windows. Needs [uv](https://docs.astral.sh/uv/), or use `pip` in a virtual environment instead.
@@ -51,6 +61,10 @@ Then open <http://127.0.0.1:8766>. The first start downloads [Qwen3-4B](https://
 - **Timeline**: every token of the reply, thinking included, with what else the model could have said and the layer where the choice formed. Play it back, or step through it. The selected token is marked in the chat; inside a formula, the whole formula is.
 - **Neurons**: the 120 neurons with the most influence on the selected token, by token and layer, and how they feed each other. No transcoders are needed. Play beside this view waits for the neurons of each token, then rests on them for 2 seconds.
 
+![A chat where Qwen3 solves a quadratic equation, with the formulas drawn. Beside it, the timeline shows one bar per token, the other tokens it could have picked for "frac", and that the choice formed from layer 25 on.](docs/chat-timeline.png)
+
+*The selected token, `frac`, is part of the marked formula.*
+
 Selecting a neuron shows the words it pushes up and down, which follow from the model's weights. To also see what triggers it, build a dictionary once. This downloads 268 MB of text and takes about 5 minutes on an RTX 4090:
 
 ```
@@ -59,6 +73,10 @@ uv pip install pyarrow
 ```
 
 It keeps the five places in 3 million tokens where each neuron was most positive, and the five where it was most negative. The text is a third each of [web pages, code and papers](https://huggingface.co/datasets/NeelNanda/pile-10k), [conversations](https://huggingface.co/datasets/HuggingFaceH4/ultrachat_200k) and [step-by-step reasoning](https://huggingface.co/datasets/open-thoughts/OpenThoughts-114k), nearly all in English. The strongest examples show a neuron at its extreme, so what it does at ordinary strength can differ.
+
+![The neurons behind "Paris" in "The capital of France is Paris", by token and layer. The selected neuron pushes up city names such as Manila, Chicago and London, pushes down words for town and village, and is triggered by text about cities.](docs/chat-neurons.png)
+
+*One of the neurons behind "Paris": it pushes city names up and words for towns and villages down.*
 
 ### Collecting data without the page
 
@@ -140,4 +158,5 @@ The first checks the arithmetic against PyTorch's autograd, the second makes the
 - `index.html`, `graph.js`: the front end, with no build step and no external scripts.
 - `chat.py`, `neurons.py`, `chat.html`, `chat.js`, `markdown.js`: the Qwen3 page, its neuron tracing and its front end.
 - `prepare_chat.py`: finds what triggers each Qwen3 neuron.
+- `docs/`: the screenshots in this file.
 - `tests/`: the checks described above.
