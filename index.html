@@ -1,0 +1,748 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Logit lens and attention viewer</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f9;
+    --surface: #ffffff;
+    --text: #191919;
+    --text-2: #666666;
+    --axis: #c2c2c2;
+    --border: rgba(11, 11, 11, 0.10);
+    --wash: rgba(11, 11, 11, 0.06);
+    --series-1: #257de0;
+    --shadow: 0 6px 20px rgba(0, 0, 0, 0.14);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --page: #0b0b0b;
+      --surface: #191919;
+      --text: #efefef;
+      --text-2: #9c9c9c;
+      --axis: #474747;
+      --border: rgba(255, 255, 255, 0.10);
+      --wash: rgba(255, 255, 255, 0.08);
+      --series-1: #338ced;
+      --shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+    }
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--page);
+    color: var(--text);
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  main { max-width: 1320px; margin: 0 auto; padding: 24px; display: grid; gap: 16px; }
+  h1 { font-size: 20px; font-weight: 600; margin: 0; }
+  h2 { font-size: 15px; font-weight: 600; margin: 0; }
+  h3 { font-size: 13px; font-weight: 600; margin: 0; }
+  .sub { color: var(--text-2); font-size: 13px; margin: 2px 0 12px; max-width: 86ch; }
+  header .sub { margin-bottom: 0; }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px 20px 18px;
+    min-width: 0;
+  }
+  .top { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 16px; }
+  @media (max-width: 860px) { .top { grid-template-columns: minmax(0, 1fr); } }
+  .result { transition: opacity 0.15s; }
+  .busy .result { opacity: 0.5; }
+
+  /* Prompt */
+  .prompt-card, .prompt-card form { display: flex; flex-direction: column; }
+  .prompt-card form, .prompt-card textarea { flex: 1; }
+  textarea {
+    min-height: 72px;
+    display: block;
+    width: 100%;
+    font: inherit;
+    color: var(--text);
+    background: var(--surface);
+    border: 1px solid var(--axis);
+    border-radius: 6px;
+    padding: 8px 10px;
+    resize: vertical;
+  }
+  textarea:focus-visible, .run:focus-visible { outline: 2px solid var(--series-1); outline-offset: 1px; }
+  .row { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
+  .run {
+    font: inherit;
+    font-weight: 600;
+    color: var(--surface);
+    background: var(--text);
+    border: 0;
+    border-radius: 6px;
+    padding: 6px 18px;
+    cursor: pointer;
+  }
+  .run:disabled { opacity: 0.5; cursor: default; }
+  #status { color: var(--text-2); font-size: 13px; }
+  #status.error { color: var(--text); }
+
+  /* Next-token bars */
+  .bars { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 10px; row-gap: 1px; }
+  .bar-row {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: subgrid;
+    align-items: center;
+    font: inherit;
+    color: inherit;
+    text-align: left;
+    background: none;
+    border: 0;
+    border-radius: 4px;
+    padding: 3px 6px;
+    cursor: pointer;
+  }
+  .bar-row:hover { background: var(--wash); }
+  .bar-row:focus-visible { outline: 2px solid var(--series-1); outline-offset: -2px; }
+  .bar-label { white-space: nowrap; }
+  .bar-track { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .bar {
+    flex: none;
+    height: 12px;
+    min-width: 2px;
+    width: calc((100% - 54px) * var(--f));
+    background: var(--series-1);
+    border-radius: 0 4px 4px 0;
+  }
+  .bar-val { font-size: 12px; font-variant-numeric: tabular-nums; }
+
+  /* View options */
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 22px; margin-bottom: 10px; font-size: 13px; }
+  .group { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
+  .group-label { color: var(--text-2); }
+  .opt { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+  input[type="radio"], input[type="checkbox"] { accent-color: var(--series-1); margin: 0; }
+  .scale { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); font-size: 12px; margin-left: auto; }
+  .scale .ramp { width: 120px; height: 10px; border-radius: 2px; background: var(--ramp); }
+
+  /* Heat tables */
+  .scroll { overflow-x: auto; padding: 3px; margin: -3px; }
+  table.heat { border-collapse: separate; border-spacing: 2px; font-size: 12px; }
+  table.heat th { font-weight: 400; color: var(--text-2); white-space: nowrap; padding: 2px 6px; border-radius: 2px; }
+  table.heat thead th { text-align: center; vertical-align: bottom; }
+  /* The first column stays put while a wide table scrolls sideways. Its
+     shadow paints the surface over the gaps beside it, so cells sliding
+     underneath do not show through. */
+  table.heat tbody th, table.heat thead th.corner {
+    --cover: -6px 0 0 var(--surface), 2px 0 0 var(--surface);
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    background: var(--surface);
+    box-shadow: var(--cover);
+  }
+  table.heat tbody th { text-align: right; font-variant-numeric: tabular-nums; }
+  table.heat tbody th.hl { color: var(--text); box-shadow: inset 0 0 0 99px var(--wash), var(--cover); }
+  table.heat thead th.hl { color: var(--text); box-shadow: inset 0 0 0 99px var(--wash); }
+  table.heat td { border-radius: 2px; text-align: center; white-space: nowrap; cursor: default; }
+  table.heat td[data-r]:hover, table.heat td[data-r]:focus-visible { outline: 2px solid var(--text); outline-offset: 0; }
+  table.heat td:focus { outline: none; }
+  table.heat td[data-r]:focus-visible { outline: 2px solid var(--text); }
+
+  #lens td { padding: 3px 8px; }
+  #lens .pct { display: none; font-size: 10.5px; font-variant-numeric: tabular-nums; line-height: 1.2; }
+  #lens.nums .pct { display: block; }
+  #lens tbody tr:last-child th { color: var(--text); }
+
+  #attn td {
+    width: var(--cell);
+    min-width: var(--cell);
+    height: var(--cell);
+    padding: 0;
+    font-size: 10px;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+  }
+  #attn thead th { padding: 6px 0 4px; }
+  #attn thead th.corner { padding: 2px 6px; text-align: right; font-size: 11px; line-height: 1.3; }
+  #attn .vert { display: inline-block; writing-mode: vertical-rl; transform: rotate(180deg); line-height: 1; font-size: var(--head-font); }
+  #attn tbody th { font-size: var(--head-font); padding: 0 6px; line-height: 1; }
+
+  .ws { opacity: 0.45; }
+
+  /* Attention layout */
+  .attn-layout { display: flex; flex-wrap: wrap; gap: 20px 32px; align-items: flex-start; }
+  .picker { flex: none; max-width: 100%; }
+  .picker .sub { max-width: 46ch; }
+  .attn-main { flex: 1 1 380px; min-width: 0; }
+  .heads {
+    --thumb: 34px;
+    display: grid;
+    gap: 4px;
+    align-items: center;
+    justify-content: start;
+    font-size: 11px;
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
+    overflow-x: auto;
+    padding: 3px;
+    margin: -3px;
+  }
+  .heads .hd { text-align: center; }
+  .heads .hd.rowhd { text-align: right; padding-right: 4px; }
+  .thumb {
+    display: block;
+    width: var(--thumb);
+    height: var(--thumb);
+    padding: 0;
+    border: 0;
+    border-radius: 3px;
+    background: var(--surface);
+    box-shadow: 0 0 0 1px var(--border);
+    overflow: hidden;
+    cursor: pointer;
+  }
+  .thumb canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
+  .thumb:hover { box-shadow: 0 0 0 2px var(--axis); }
+  .thumb[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--text); }
+  .thumb:focus-visible { outline: 2px solid var(--series-1); outline-offset: 2px; }
+
+  /* Tooltip */
+  #tip {
+    position: fixed;
+    z-index: 10;
+    display: none;
+    pointer-events: none;
+    max-width: 300px;
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    box-shadow: var(--shadow);
+    padding: 8px 10px;
+    font-size: 12px;
+  }
+  .tip-head, .tip-foot { color: var(--text-2); }
+  .tip-head { margin-bottom: 4px; }
+  .tip-foot { margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--border); }
+  .tip-row { display: grid; grid-template-columns: 52px 1fr; gap: 8px; }
+  .tip-row strong { font-variant-numeric: tabular-nums; text-align: right; }
+  .tip-row span { color: var(--text-2); white-space: nowrap; }
+  .tip-big { font-size: 16px; font-weight: 600; }
+
+  @media (forced-colors: active) {
+    table.heat td, .bar, .scale .ramp, .thumb canvas { forced-color-adjust: none; }
+  }
+</style>
+</head>
+<body>
+<main id="main">
+  <header>
+    <h1>Logit lens and attention viewer</h1>
+    <p class="sub" id="model">Loading model details…</p>
+  </header>
+
+  <div class="top">
+    <section class="card prompt-card">
+      <h2>Prompt</h2>
+      <p class="sub">The model reads the prompt and predicts the token that comes next. Press Enter to run. Only the first <span id="maxTokens">64</span> tokens are used.</p>
+      <form id="form">
+        <textarea id="prompt" rows="3" spellcheck="false" aria-label="Prompt">The Eiffel Tower is located in the city of</textarea>
+        <div class="row">
+          <button class="run" id="run" type="submit">Run</button>
+          <span id="status" role="status"></span>
+        </div>
+      </form>
+    </section>
+
+    <section class="card result">
+      <h2>Next token</h2>
+      <p class="sub">The ten most likely continuations. Select one to add it to the prompt and run again.</p>
+      <div class="bars" id="next"></div>
+    </section>
+  </div>
+
+  <section class="card result">
+    <h2>Logit lens</h2>
+    <p class="sub">After every layer, the model's internal state is decoded as if it were the last one. Each cell is that layer's top guess for the token that follows the column's token. Read a column from top to bottom to watch a prediction form; the bottom row is the model's real output.</p>
+    <div class="controls">
+      <div class="group" role="radiogroup" aria-labelledby="lensModeLabel">
+        <span class="group-label" id="lensModeLabel">Colour shows the probability of</span>
+        <label class="opt"><input type="radio" name="lensMode" value="top" checked> the layer's top guess</label>
+        <label class="opt"><input type="radio" name="lensMode" value="final"> the final answer</label>
+      </div>
+      <label class="opt"><input type="checkbox" id="lensNums"> Show percentages</label>
+      <div class="scale" aria-label="Colour scale, probability from 0% to 100%"><span>0%</span><span class="ramp"></span><span>100%</span></div>
+    </div>
+    <p class="sub" id="lensNote" hidden>Colour and percentages now show how likely each column's final answer (the token in its bottom row) already is at that layer, not the probability of the token shown in the cell.</p>
+    <div class="scroll"><table class="heat" id="lens"></table></div>
+  </section>
+
+  <section class="card result">
+    <h2>Attention</h2>
+    <p class="sub">One attention head at a time. Each row shows where that token looks among the tokens up to and including itself, and adds up to 100%. Tokens cannot look ahead, so the upper right is empty.</p>
+    <div class="attn-layout">
+      <div class="picker">
+        <h3>Pick a head</h3>
+        <p class="sub">Rows are layers (L), columns are heads (H), numbered from 0 as in most interpretability papers. Each thumbnail is that head's whole pattern.</p>
+        <div class="heads" id="heads"></div>
+      </div>
+      <div class="attn-main">
+        <div class="controls">
+          <h3 id="headName">Layer 0, head 0</h3>
+          <label class="opt"><input type="checkbox" id="attnNums"> Show percentages</label>
+          <div class="scale" aria-label="Colour scale, attention from 0% to 100%"><span>0%</span><span class="ramp"></span><span>100%</span></div>
+        </div>
+        <div class="scroll"><table class="heat" id="attn"></table></div>
+      </div>
+    </div>
+  </section>
+</main>
+<div id="tip" role="tooltip"></div>
+
+<script>
+'use strict';
+
+// ---- Small helpers ---------------------------------------------------------
+
+const $ = id => document.getElementById(id);
+
+function el(tag, cls, text) {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text != null) node.textContent = text;
+  return node;
+}
+
+// A token as DOM nodes, with whitespace made visible. Token text comes from
+// the model's vocabulary, so it is only ever inserted as text.
+function tokenNode(s) {
+  const frag = document.createDocumentFragment();
+  if (s === '') { frag.append(el('span', 'ws', '∅')); return frag; }
+  for (const part of s.split(/(\s+)/)) {
+    if (!part) continue;
+    if (/^\s+$/.test(part)) {
+      const shown = part.replace(/ /g, '·').replace(/\n/g, '↵').replace(/\t/g, '→').replace(/\r/g, '');
+      frag.append(el('span', 'ws', shown));
+    } else {
+      frag.append(document.createTextNode(part));
+    }
+  }
+  return frag;
+}
+
+const quote = s => JSON.stringify(s);
+const pct = p => (p < 0.0005 ? '<0.1%' : (p * 100).toFixed(1) + '%');
+const pctRound = p => Math.round(p * 100) + '%';
+
+// ---- Colour: one-hue sequential ramp ---------------------------------------
+
+// Light surface: pale = near zero, dark = high. On the dark surface the ramp
+// is reversed, so near-zero still recedes toward the background.
+const RAMP = ['#cce3fd', '#b6d5f8', '#9dc8f7', '#84b9f3', '#6aabf1', '#519ced', '#338ced',
+              '#257de0', '#2370cd', '#1b64be', '#1757ac', '#0f4a96', '#0e3d7e'];
+
+const hexToRgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+
+// APCA lightness contrast, used to choose white or near-black text on a fill.
+function apca(text, bg) {
+  const lum = ([r, g, b]) => 0.2126729 * (r / 255) ** 2.4 + 0.7151522 * (g / 255) ** 2.4 + 0.0721750 * (b / 255) ** 2.4;
+  const soft = y => (y > 0.022 ? y : y + (0.022 - y) ** 1.414);
+  const yt = soft(lum(text)), yb = soft(lum(bg));
+  if (Math.abs(yb - yt) < 0.0005) return 0;
+  if (yb > yt) {
+    const s = (yb ** 0.56 - yt ** 0.57) * 1.14;
+    return s < 0.1 ? 0 : (s - 0.027) * 100;
+  }
+  const s = (yb ** 0.65 - yt ** 0.62) * 1.14;
+  return s > -0.1 ? 0 : (s + 0.027) * 100;
+}
+
+const darkQuery = matchMedia('(prefers-color-scheme: dark)');
+let LUT = [];
+
+function buildColours() {
+  const stops = darkQuery.matches ? [...RAMP].reverse() : RAMP;
+  const rgb = stops.map(hexToRgb);
+  LUT = [];
+  for (let i = 0; i < 256; i++) {
+    const x = (i / 255) * (rgb.length - 1);
+    const k = Math.min(Math.floor(x), rgb.length - 2);
+    const c = rgb[k].map((v, n) => Math.round(v + (rgb[k + 1][n] - v) * (x - k)));
+    const white = Math.abs(apca([255, 255, 255], c)) >= Math.abs(apca([11, 11, 11], c));
+    LUT.push({ rgb: c, css: `rgb(${c.join(',')})`, ink: white ? '#ffffff' : '#0b0b0b' });
+  }
+  document.documentElement.style.setProperty('--ramp', `linear-gradient(to right, ${stops.join(', ')})`);
+}
+
+const shade = v => LUT[Math.round(Math.min(1, Math.max(0, v)) * 255)];
+
+// ---- State -----------------------------------------------------------------
+
+const S = { data: null, attn: null, layer: 0, head: 0, lensMode: 'top', lensNums: false, attnNums: false };
+
+const layerName = r => (r === 0 ? 'Embedding' : 'Layer ' + (r - 1));
+
+// ---- Next-token bars -------------------------------------------------------
+
+function renderNext() {
+  const root = $('next');
+  root.replaceChildren();
+  const max = S.data.next[0][1] || 1;
+  for (const [tk, p] of S.data.next) {
+    const row = el('button', 'bar-row');
+    row.type = 'button';
+    row.setAttribute('aria-label', `${quote(tk)}, ${pct(p)}. Add to the prompt.`);
+    const label = el('span', 'bar-label');
+    label.append(tokenNode(tk));
+    const track = el('span', 'bar-track');
+    const bar = el('span', 'bar');
+    bar.style.setProperty('--f', (p / max).toFixed(4));
+    track.append(bar, el('span', 'bar-val', pct(p)));
+    row.append(label, track);
+    row.addEventListener('click', () => { $('prompt').value += tk; run(); });
+    root.append(row);
+  }
+}
+
+// ---- Logit lens ------------------------------------------------------------
+
+function renderLens() {
+  const { tokens, lens } = S.data;
+  const table = $('lens');
+  table.classList.toggle('nums', S.lensNums);
+  const head = el('tr');
+  head.append(el('th', 'corner'));
+  for (const tk of tokens) {
+    const th = el('th');
+    th.scope = 'col';
+    th.append(tokenNode(tk));
+    head.append(th);
+  }
+  const thead = el('thead');
+  thead.append(head);
+
+  const tbody = el('tbody');
+  lens.forEach((row, r) => {
+    const tr = el('tr');
+    const th = el('th', null, r === 0 ? 'Embed' : 'L' + (r - 1) + (r === lens.length - 1 ? ' · output' : ''));
+    th.scope = 'row';
+    tr.append(th);
+    row.forEach((cell, c) => {
+      const [guess, p] = cell.top[0];
+      const value = S.lensMode === 'final' ? cell.pf : p;
+      const colour = shade(value);
+      const td = el('td');
+      td.dataset.r = r;
+      td.dataset.c = c;
+      td.tabIndex = r === 0 && c === 0 ? 0 : -1;
+      td.style.background = colour.css;
+      td.style.color = colour.ink;
+      td.setAttribute('aria-label',
+        `${layerName(r)}, after ${quote(tokens[c])}: top guess ${quote(guess)}, ${pct(p)}`);
+      const text = el('span', 'tk');
+      text.append(tokenNode(guess));
+      td.append(text, el('span', 'pct', pctRound(value)));
+      tr.append(td);
+    });
+    tbody.append(tr);
+  });
+  table.replaceChildren(thead, tbody);
+}
+
+function describeLens(r, c) {
+  const { tokens, lens } = S.data;
+  const cell = lens[r][c];
+  const head = el('div', 'tip-head');
+  head.append(layerName(r) + ' · token after ', tokenNode(tokens[c]));
+  const nodes = [head];
+  for (const [tk, p] of cell.top) {
+    const row = el('div', 'tip-row');
+    const name = el('span');
+    name.append(tokenNode(tk));
+    row.append(el('strong', null, pct(p)), name);
+    nodes.push(row);
+  }
+  const foot = el('div', 'tip-foot');
+  foot.append('Final answer ', tokenNode(lens[lens.length - 1][c].top[0][0]), ` is at ${pct(cell.pf)} here`);
+  nodes.push(foot);
+  return nodes;
+}
+
+// ---- Attention -------------------------------------------------------------
+
+const headBase = (layer, head) => {
+  const n = S.data.tokens.length;
+  return (layer * S.data.heads + head) * n * n;
+};
+
+function renderHeads() {
+  const { layers, heads, tokens } = S.data;
+  const n = tokens.length;
+  const root = $('heads');
+  root.replaceChildren();
+  root.style.gridTemplateColumns = `auto repeat(${heads}, var(--thumb))`;
+  root.append(el('span'));
+  for (let h = 0; h < heads; h++) root.append(el('span', 'hd', 'H' + h));
+  for (let l = 0; l < layers; l++) {
+    root.append(el('span', 'hd rowhd', 'L' + l));
+    for (let h = 0; h < heads; h++) {
+      const btn = el('button', 'thumb');
+      btn.type = 'button';
+      btn.dataset.r = l;
+      btn.dataset.c = h;
+      btn.tabIndex = l === S.layer && h === S.head ? 0 : -1;
+      btn.setAttribute('aria-label', `Layer ${l}, head ${h}`);
+      btn.setAttribute('aria-pressed', String(l === S.layer && h === S.head));
+      const canvas = el('canvas');
+      canvas.width = canvas.height = n;
+      // Sharp pixels when enlarging a short prompt, smoothing when shrinking a long one
+      canvas.style.imageRendering = n > 34 ? 'auto' : 'pixelated';
+      const ctx = canvas.getContext('2d');
+      const img = ctx.createImageData(n, n);
+      const base = headBase(l, h);
+      for (let i = 0; i < n; i++) {
+        for (let j = 0; j <= i; j++) {
+          const [r, g, b] = LUT[S.attn[base + i * n + j]].rgb;
+          img.data.set([r, g, b, 255], (i * n + j) * 4);
+        }
+      }
+      ctx.putImageData(img, 0, 0);
+      btn.append(canvas);
+      root.append(btn);
+    }
+  }
+}
+
+function selectHead(layer, head) {
+  S.layer = layer;
+  S.head = head;
+  for (const btn of $('heads').querySelectorAll('.thumb')) {
+    btn.setAttribute('aria-pressed', String(+btn.dataset.r === layer && +btn.dataset.c === head));
+  }
+  renderAttn();
+}
+
+function renderAttn() {
+  const { tokens } = S.data;
+  const n = tokens.length;
+  const base = headBase(S.layer, S.head);
+  $('headName').textContent = `Layer ${S.layer}, head ${S.head}`;
+
+  const table = $('attn');
+  let cell = n <= 14 ? 30 : n <= 24 ? 24 : n <= 40 ? 18 : 14;
+  if (S.attnNums) cell = Math.max(cell, 28);
+  table.style.setProperty('--cell', cell + 'px');
+  table.style.setProperty('--head-font', (cell < 18 ? 10 : 12) + 'px');
+
+  const head = el('tr');
+  const corner = el('th', 'corner');
+  corner.append('looks at →', el('br'), 'token ↓');
+  head.append(corner);
+  for (const tk of tokens) {
+    const th = el('th');
+    th.scope = 'col';
+    const span = el('span', 'vert');
+    span.append(tokenNode(tk));
+    th.append(span);
+    head.append(th);
+  }
+  const thead = el('thead');
+  thead.append(head);
+
+  const tbody = el('tbody');
+  for (let i = 0; i < n; i++) {
+    const tr = el('tr');
+    const th = el('th');
+    th.scope = 'row';
+    th.append(tokenNode(tokens[i]));
+    tr.append(th);
+    for (let j = 0; j < n; j++) {
+      const td = el('td');
+      if (j <= i) {
+        const raw = S.attn[base + i * n + j];
+        const colour = LUT[raw];
+        td.dataset.r = i;
+        td.dataset.c = j;
+        td.tabIndex = i === 0 && j === 0 ? 0 : -1;
+        td.style.background = colour.css;
+        td.style.color = colour.ink;
+        td.setAttribute('aria-label', `${quote(tokens[i])} looks at ${quote(tokens[j])}: ${pctRound(raw / 255)}`);
+        if (S.attnNums) td.textContent = Math.round(raw / 2.55);
+      }
+      tr.append(td);
+    }
+    tbody.append(tr);
+  }
+  table.replaceChildren(thead, tbody);
+}
+
+function describeAttn(i, j) {
+  const { tokens } = S.data;
+  const n = tokens.length;
+  const v = S.attn[headBase(S.layer, S.head) + i * n + j] / 255;
+  const line = el('div', 'tip-head');
+  line.append(tokenNode(tokens[i]), ' looks at ', tokenNode(tokens[j]));
+  return [el('div', 'tip-big', pctRound(v)), line, el('div', 'tip-head', `Layer ${S.layer}, head ${S.head}`)];
+}
+
+// ---- Tooltip, hover and keyboard -------------------------------------------
+
+const tip = $('tip');
+
+function placeTip(x, y) {
+  tip.style.display = 'block';
+  const box = tip.getBoundingClientRect();
+  const pad = 10;
+  let left = x + 14, top = y + 16;
+  if (left + box.width > innerWidth - pad) left = x - box.width - 14;
+  if (top + box.height > innerHeight - pad) top = y - box.height - 14;
+  tip.style.left = Math.max(pad, left) + 'px';
+  tip.style.top = Math.max(pad, top) + 'px';
+}
+
+const hideTip = () => { tip.style.display = 'none'; };
+
+// Hover and focus behave the same: a tooltip for the cell, and its row and
+// column headers highlighted.
+function bindHeat(table, describe) {
+  let current = null;
+  const mark = (cell, on) => {
+    if (!cell) return;
+    const r = +cell.dataset.r, c = +cell.dataset.c;
+    table.tBodies[0]?.rows[r]?.cells[0]?.classList.toggle('hl', on);
+    table.tHead?.rows[0]?.cells[c + 1]?.classList.toggle('hl', on);
+  };
+  const enter = cell => {
+    if (cell === current) return false;
+    mark(current, false);
+    current = cell;
+    mark(current, true);
+    if (cell) tip.replaceChildren(...describe(+cell.dataset.r, +cell.dataset.c));
+    return true;
+  };
+  const leave = () => { enter(null); hideTip(); };
+
+  table.addEventListener('pointermove', e => {
+    const cell = e.target.closest('td[data-r]');
+    if (!cell) { leave(); return; }
+    enter(cell);
+    placeTip(e.clientX, e.clientY);
+  });
+  table.addEventListener('pointerleave', leave);
+  table.addEventListener('focusin', e => {
+    const cell = e.target.closest('td[data-r]');
+    if (!cell) return;
+    enter(cell);
+    const box = cell.getBoundingClientRect();
+    placeTip(box.right - 10, box.bottom - 12);
+  });
+  table.addEventListener('focusout', leave);
+}
+
+// Arrow keys move between cells; only one cell per grid is in the tab order.
+function bindGridKeys(root) {
+  const moves = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
+  root.addEventListener('keydown', e => {
+    const cell = e.target.closest('[data-r]');
+    const move = moves[e.key];
+    if (!cell || !move) return;
+    const next = root.querySelector(`[data-r="${+cell.dataset.r + move[0]}"][data-c="${+cell.dataset.c + move[1]}"]`);
+    if (next) { e.preventDefault(); next.focus(); }
+  });
+  root.addEventListener('focusin', e => {
+    const cell = e.target.closest('[data-r]');
+    if (!cell) return;
+    for (const other of root.querySelectorAll('[data-r][tabindex="0"]')) {
+      if (other !== cell) other.tabIndex = -1;
+    }
+    cell.tabIndex = 0;
+  });
+}
+
+// ---- Running a prompt ------------------------------------------------------
+
+function setStatus(text, isError) {
+  const status = $('status');
+  status.textContent = text;
+  status.classList.toggle('error', !!isError);
+}
+
+function renderAll() {
+  if (!S.data) return;
+  renderNext();
+  renderLens();
+  renderHeads();
+  renderAttn();
+}
+
+async function run() {
+  setStatus('Running…');
+  $('run').disabled = true;
+  $('main').classList.add('busy');
+  hideTip();
+  try {
+    const res = await fetch('/api/run', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prompt: $('prompt').value }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    S.data = data;
+    S.attn = Uint8Array.from(atob(data.attn), ch => ch.charCodeAt(0));
+    S.layer = Math.min(S.layer, data.layers - 1);
+    S.head = Math.min(S.head, data.heads - 1);
+    $('model').textContent = `${data.model} · ${data.layers} layers × ${data.heads} heads · running on this computer`;
+    renderAll();
+    const count = data.tokens.length;
+    setStatus(`${count} token${count === 1 ? '' : 's'}` + (data.truncated ? ' (the prompt was cut to fit)' : ''));
+  } catch (err) {
+    setStatus('Error: ' + err.message, true);
+  } finally {
+    $('run').disabled = false;
+    $('main').classList.remove('busy');
+  }
+}
+
+// ---- Wiring ----------------------------------------------------------------
+
+$('form').addEventListener('submit', e => { e.preventDefault(); run(); });
+$('prompt').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); run(); }
+});
+for (const radio of document.querySelectorAll('input[name="lensMode"]')) {
+  radio.addEventListener('change', () => {
+    S.lensMode = radio.value;
+    $('lensNote').hidden = S.lensMode !== 'final';
+    if (S.data) renderLens();
+  });
+}
+$('lensNums').addEventListener('change', e => { S.lensNums = e.target.checked; if (S.data) renderLens(); });
+$('attnNums').addEventListener('change', e => { S.attnNums = e.target.checked; if (S.data) renderAttn(); });
+$('heads').addEventListener('click', e => {
+  const btn = e.target.closest('.thumb');
+  if (btn) selectHead(+btn.dataset.r, +btn.dataset.c);
+});
+
+bindHeat($('lens'), describeLens);
+bindHeat($('attn'), describeAttn);
+bindGridKeys($('lens'));
+bindGridKeys($('attn'));
+bindGridKeys($('heads'));
+addEventListener('scroll', hideTip, true);
+darkQuery.addEventListener('change', () => { buildColours(); renderAll(); });
+
+buildColours();
+fetch('/api/info').then(r => r.json()).then(info => {
+  $('maxTokens').textContent = info.max_tokens;
+  if (!S.data) $('model').textContent = info.model;
+}).catch(() => {});
+run();
+</script>
+</body>
+</html>

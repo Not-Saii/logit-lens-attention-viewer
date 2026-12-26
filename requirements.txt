@@ -1,0 +1,4 @@
+# Versions the viewer was tested with (Python 3.13, CPU only).
+# Install torch from the CPU index first; see README.md.
+torch==2.16.0
+transformers==5.27.1
