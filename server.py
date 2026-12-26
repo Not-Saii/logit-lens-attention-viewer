@@ -133,6 +133,7 @@ def analyze(prompt, top_k=5):
         "tokens": [piece(i_) for i_ in ids.tolist()],
         "start": start,
         "truncated": truncated,
+        "full": n_tokens - start >= MAX_TOKENS,  # anything added to the prompt would be cut
         "layers": int(attn.shape[0]),
         "heads": int(attn.shape[1]),
         "lens": lens,

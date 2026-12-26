@@ -113,7 +113,9 @@
     padding: 3px 6px;
     cursor: pointer;
   }
-  .bar-row:hover { background: var(--wash); }
+  .bar-row:enabled:hover { background: var(--wash); }
+  .bar-row:disabled { cursor: default; }
+  .bar-row:disabled .bar-label { color: var(--text-2); }
   .bar-row:focus-visible { outline: 2px solid var(--series-1); outline-offset: -2px; }
   .bar-label { white-space: nowrap; }
   .bar-track { display: flex; align-items: center; gap: 6px; min-width: 0; }
@@ -396,6 +398,7 @@
     <section class="card result">
       <h2>Next token</h2>
       <p class="sub">The ten most likely continuations. Select one to add it to the prompt and run again.</p>
+      <p class="sub" id="nextNote" hidden></p>
       <div class="bars" id="next"></div>
     </section>
   </div>
@@ -567,10 +570,18 @@ function renderNext() {
   const root = $('next');
   root.replaceChildren();
   const max = S.data.next[0][1] || 1;
+  // Some tokens are only part of a character's bytes. They decode to U+FFFD, so
+  // adding their text would put that symbol in the prompt instead of the token.
+  const partial = tk => tk.includes('\uFFFD');
+  const note = S.data.full ? 'The prompt is at the token limit, so nothing more can be added.'
+    : S.data.next.some(([tk]) => partial(tk)) ? 'Tokens shown with \uFFFD are only part of a character and cannot be added.' : '';
+  $('nextNote').textContent = note;
+  $('nextNote').hidden = !note;
   for (const [tk, p] of S.data.next) {
     const row = el('button', 'bar-row');
     row.type = 'button';
-    row.setAttribute('aria-label', `${quote(tk)}, ${pct(p)}. Add to the prompt.`);
+    row.disabled = S.data.full || partial(tk);
+    row.setAttribute('aria-label', `${quote(tk)}, ${pct(p)}.${row.disabled ? '' : ' Add to the prompt.'}`);
     const label = el('span', 'bar-label');
     label.append(tokenNode(tk));
     const track = el('span', 'bar-track');
