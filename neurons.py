@@ -28,7 +28,7 @@ import torch.nn.functional as F
 MAX_NODES = 120     # neurons kept per trace
 MAX_TOKENS = 24     # input tokens kept per trace
 MAX_EDGES = 700
-BATCH = 8           # targets per backward sweep; each needs [positions, neurons] of memory
+CHUNK = 2 ** 28     # effects worked out at a time, [targets, positions, neurons]: half a GB
 
 
 @dataclass
@@ -112,37 +112,50 @@ class Tracer:
 
     @torch.no_grad()
     def sweep(self, run, targets, visit):
-        """Direct effect of every neuron and input token on a batch of targets.
+        """Direct effect of every neuron and input token on each target.
 
         A target is (layer, position, neuron), or (n_layers, last position, token
-        id) for a token's score. Calls visit(layer, effects) from the top layer
-        down, with effects [batch, positions, neurons], and returns the input
-        tokens' effects [batch, positions].
+        id) for a token's score. They must be sorted, highest layer first. All go
+        down through the layers together, so that each layer's pattern and
+        activations are worked out once. Calls visit(layer, first, effects) from
+        the top layer down, with effects [targets, positions, neurons] for a few
+        targets at a time, the first being number `first`. Returns the input
+        tokens' effects [targets, positions].
+
+        The large products run in the model's own precision, the sums in this one's.
         """
-        L, B = len(self.layers), len(targets)
+        L, layers = len(self.layers), [layer for layer, _, _ in targets]
         T = max(p for _, p, _ in targets) + 1           # nothing later can matter
-        g = torch.zeros(B, T, run.emb.shape[1], dtype=self.dtype, device=run.emb.device)
+        few = max(1, CHUNK // (T * self.model.config.intermediate_size))
+        g = torch.zeros(len(targets), T, run.emb.shape[1], dtype=self.dtype, device=run.emb.device)
         for b, (layer, pos, token) in enumerate(targets):
             if layer == L:
                 g[b, pos] = (self.unembed[token].to(self.dtype) - self.unembed_mean) * run.sf
-        top = max(layer for layer, _, _ in targets)
-        for k in range(min(top, L - 1), -1, -1):
-            block, here = self.layers[k], [(b, p, n) for b, (layer, p, n) in enumerate(targets) if layer == k]
-            m = run.mlp_in[k][:T]
-            if k < top:
-                visit(k, (g @ self._w(block.mlp.down_proj)) * self._mlp(block, m))
-            for b, p, n in here:
+        for k in range(L - 1, -1, -1):
+            block, m = self.layers[k], run.mlp_in[k][:T]
+            down = block.mlp.down_proj.weight.detach()
+            above = sum(layer > k for layer in layers)
+            if above:
+                acts = self._mlp(block, m).to(down.dtype)
+                for lo in range(0, above, few):
+                    visit(k, lo, (g[lo:min(lo + few, above)].to(down.dtype) @ down).mul_(acts))
+            reached = sum(layer >= k for layer in layers)
+            for b in range(above, reached):
+                _, p, n = targets[b]
                 g[b, p] += self._slope(block.mlp, n, m[p]) * run.s2[k][p]
-            g = g + self._through_attention(g, k, run)
-        return (g * run.emb[:T]).sum(-1)
+            if reached:
+                self._through_attention(g[:reached], k, run, few)
+        return torch.stack([(x * run.emb[:T]).sum(-1) for x in g])
 
-    def _through_attention(self, g, k, run):
-        B, T, _ = g.shape
-        att = self.layers[k].self_attn
-        gz = (g @ self._w(att.o_proj)).view(B, T, self.heads, self.hd).transpose(1, 2)
-        gv = self._pattern(att, run.att_in[k][:T]).transpose(-1, -2) @ gz            # [B, heads, T, hd]
-        gv = gv.view(B, -1, self.rep, T, self.hd).sum(2).transpose(1, 2).reshape(B, T, -1)
-        return (gv @ self._w(att.v_proj)) * run.s1[k][:T]
+    def _through_attention(self, g, k, run, few):
+        """Add to g, in place, what reaches it through layer k's attention."""
+        T, att, kv = g.shape[1], self.layers[k].self_attn, self.heads // self.rep
+        out, value = att.o_proj.weight.detach(), att.v_proj.weight.detach()
+        back = self._pattern(att, run.att_in[k][:T]).transpose(-1, -2).to(out.dtype).view(kv, self.rep, T, T)
+        for x in g.split(few):
+            z = (x.to(out.dtype) @ out).view(len(x), T, kv, self.rep, self.hd).permute(0, 2, 3, 1, 4)
+            z = (back @ z).sum(2, dtype=self.dtype).transpose(1, 2).reshape(len(x), T, -1)
+            x += (z.to(out.dtype) @ value) * run.s1[k][:T]
 
     def totals(self, ids, token):
         """Activation times gradient in the real model: (neurons and their activations,
@@ -186,7 +199,7 @@ class Tracer:
             top = e.flatten().abs().topk(min(max_nodes, e[1:].numel())).indices
             found.append((e.flatten()[top].float(), torch.full_like(top, k), top // N, top % N))
         total, layer, pos, neuron = (torch.cat(x) for x in zip(*found))
-        keep = total.abs().topk(min(max_nodes, len(total))).indices.sort(descending=True).values    # high layers first: shorter sweeps later
+        keep = total.abs().topk(min(max_nodes, len(total))).indices.sort(descending=True).values    # high layers first, as sweep() needs
         total, layer, pos, neuron = (x[keep] for x in (total, layer, pos, neuron))
         acts = torch.stack([acts[k][q, i] for k, q, i in zip(layer.tolist(), pos.tolist(), neuron.tolist())]).to(self.dtype)
         del effects, found
@@ -198,21 +211,17 @@ class Tracer:
         effect = torch.zeros(n, n - 1 + len(tokens), dtype=self.dtype, device=ids.device)
         everything = torch.zeros(n, dtype=self.dtype, device=ids.device)
         value = torch.zeros_like(everything)
-        for lo in range(0, n, BATCH):
-            progress(lo, n)
-            batch = targets[lo:lo + BATCH]
-            hi = lo + len(batch)
 
-            def collect(k, effects):
-                everything[lo:hi] += effects.abs().sum((1, 2))
-                value[lo:hi] += effects.sum((1, 2))
-                here = ((layer == k) & (pos < effects.shape[1])).nonzero()[:, 0]
-                effect[lo:hi, here] = effects[:, pos[here], neuron[here]]
-            by_token = self.sweep(run, batch, collect)
-            everything[lo:hi] += by_token.abs().sum(1)
-            value[lo:hi] += by_token.sum(1)
-            seen = (tokens < by_token.shape[1]).nonzero()[:, 0]
-            effect[lo:hi, n - 1 + seen] = by_token[:, tokens[seen]]
+        def collect(k, lo, effects):
+            progress(L - 1 - k, L)
+            hi, here = lo + len(effects), (layer == k).nonzero()[:, 0]
+            everything[lo:hi] += torch.linalg.vector_norm(effects, 1, (1, 2), dtype=self.dtype)
+            value[lo:hi] += effects.sum((1, 2), dtype=self.dtype)
+            effect[lo:hi, here] = effects[:, pos[here], neuron[here]].to(self.dtype)
+        by_token = self.sweep(run, targets, collect)
+        everything += by_token.abs().sum(1)
+        value += by_token.sum(1)
+        effect[:, n - 1:] = by_token[:, tokens]
         share = effect / everything.clamp(min=1e-10)[:, None]
 
         # 3. Node 0 is the answer, then the neurons, then the input tokens.

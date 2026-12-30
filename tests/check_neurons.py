@@ -30,6 +30,7 @@ def check(name, value, limit):
 
 def tiny():
     print("Tiny random Qwen3 in float64")
+    neurons.CHUNK = 2 * 9 * 48      # two targets at a time, so that splitting them is checked too
     torch.manual_seed(0)
     model = Qwen3ForCausalLM(Qwen3Config(vocab_size=50, hidden_size=32, intermediate_size=48, num_hidden_layers=4, num_attention_heads=4,
                                          num_key_value_heads=2, head_dim=8, attn_implementation="eager")).double().eval()
@@ -58,7 +59,7 @@ def tiny():
     try:
         targets = [(4, 8, 7), (3, 8, 5), (3, 2, 40), (1, 6, 11), (0, 4, 3)]
         mine = torch.zeros(len(targets), 4, 9, 48, dtype=torch.float64)
-        by_token = tracer.sweep(run, targets, lambda k, e: mine[:, k].copy_(e))
+        by_token = tracer.sweep(run, targets, lambda k, lo, e: mine[lo:lo + len(e), k].copy_(e))
         worst = 0.0
         for i, (l, p, n) in enumerate(targets):
             acts.clear()
