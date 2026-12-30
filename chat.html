@@ -117,7 +117,10 @@
   .bars > .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .bars > .name.on { font-weight: 600; }
   .bars > .num { text-align: right; }
-  .how .sub { min-height: 4.35em; }
+  /* An unseen copy with the longest possible text lies under each note and holds its height, however the lines break. */
+  .note { display: grid; }
+  .note > * { grid-area: 1 / 1; min-width: 0; }
+  .note > [aria-hidden] { visibility: hidden; }
   .how .tk { display: inline-block; max-width: 96px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
   .where { min-width: 12ch; text-align: right; }
   .num { font-variant-numeric: tabular-nums; }
@@ -136,7 +139,10 @@
   .stage.stale, .stage.stale + .panel { opacity: 0.4; }
   #tip { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px; font-size: 12px; max-width: 260px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.2); }
   progress { display: block; width: min(420px, 100%); height: 6px; margin-top: 6px; accent-color: var(--up); }
-  .panel { font-size: 13px; max-height: var(--tall); overflow-y: auto; }
+  /* These come and go with every trace, so their space is kept, and the panel scrolls by itself. */
+  #spaceState { min-height: 1.45em; }
+  #spaceBar[hidden] { display: block !important; visibility: hidden; }
+  .panel { font-size: 13px; height: var(--tall); overflow-y: auto; }
   .panel p { margin: 4px 0 0; color: var(--text-2); }
   .panel h4 { font-size: 13px; margin: 14px 0 2px; }
   .triggers { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 6px; }
@@ -148,7 +154,7 @@
   .links .up { color: var(--up); } .links .down { color: var(--down); }
   .foot { color: var(--text-2); font-size: 13px; margin: 14px 0 0; max-width: 100ch; }
 
-  @media (max-width: 1240px) { .space { grid-template-columns: minmax(0, 1fr); } .panel { max-height: none; } }
+  @media (max-width: 1240px) { .space { grid-template-columns: minmax(0, 1fr); } .panel { height: 420px; } }
   @media (max-width: 900px) {
     .layout, .how { grid-template-columns: minmax(0, 1fr); }
     .chat { height: 70vh; min-height: 420px; }
@@ -196,8 +202,8 @@
             <span><i class="line grey"></i>thinking</span><span><i class="line"></i>answer</span>
           </div>
           <div class="how">
-            <div><h3>What it could have said</h3><div class="bars" id="choices"></div><p class="sub" id="chance" style="margin: 8px 0 0"></p></div>
-            <div><h3>How the choice formed, layer by layer</h3><div class="rungs" id="rungs"></div><p class="sub" id="settled" style="margin: 8px 0 0"></p></div>
+            <div><h3>What it could have said</h3><div class="bars" id="choices"></div><p class="sub note" style="margin: 8px 0 0"><span id="chance"></span><span aria-hidden="true">It picked <span class="tk">WWWWWWWWWWWWWWWWWWWW</span>, its choice number 100, by chance. After dropping unlikely options, it had a 99.9% chance.</span></p></div>
+            <div><h3>How the choice formed, layer by layer</h3><div class="rungs" id="rungs"></div><p class="sub note" style="margin: 8px 0 0"><span id="settled"></span><span aria-hidden="true">The words are what each layer would have said. The bars show how likely it found <span class="tk">WWWWWWWWWWWWWWWWWWWW</span>. It has been the first choice from layer 35 on.</span></p></div>
           </div>
         </div>
         <p class="sub" id="timeEmpty" style="margin: 0">Send a message to fill it.</p>
